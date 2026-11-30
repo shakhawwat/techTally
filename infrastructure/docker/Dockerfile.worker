@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+FROM node:20-alpine AS base
+WORKDIR /app
+
+FROM base AS dependencies
+COPY package.json package-lock.json* ./
+COPY services/worker/package.json ./services/worker/
+COPY packages/contracts/package.json ./packages/contracts/
+COPY packages/config/package.json ./packages/config/
+RUN npm ci
+
+FROM base AS builder
+COPY . .
+COPY --from=dependencies /app/node_modules ./node_modules
+RUN npm run build --workspace=packages/contracts && \
+    npm run build --workspace=services/worker
+
+FROM base AS runner
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/services/worker/dist ./services/worker/dist
+COPY --from=builder /app/services/worker/package.json ./services/worker/
+COPY --from=builder /app/packages ./packages
+COPY --from=dependencies /app/node_modules ./node_modules
+
+CMD ["node", "services/worker/dist/index.js"]

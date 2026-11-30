@@ -1,0 +1,167 @@
+# techyTally Local Development Orchestration
+# Infrastructure specification for MongoDB 7.0 (Replica Set rs0 for ACID transactions)
+# and Redis 7.2 (AOF persistence for queues and cache).
+#
+# Safe host port mapping defaults to 127.0.0.1:27019 and 127.0.0.1:6380 to avoid conflicts
+# with pre-existing MongoDB (27017) or Redis (6379) services on the host.
+
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: techytally-mongodb
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:${MONGODB_HOST_PORT:-27019}:27017"
+    environment:
+      MONGO_INITDB_DATABASE: techytally_dev
+    volumes:
+      - techytally_mongodb_data:/data/db
+    networks:
+      - techytally-network
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval \"try { if (db.hello().isWritablePrimary) { quit(0); } else { quit(1); } } catch(e) { quit(1); }\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  mongodb-init:
+    image: mongo:7.0
+    container_name: techytally-mongodb-init
+    restart: "no"
+    networks:
+      - techytally-network
+    depends_on:
+      mongodb:
+        condition: service_started
+    entrypoint: >
+      bash -c "
+        echo 'Waiting for MongoDB to accept connections...';
+        until mongosh --host mongodb:27017 --eval 'db.adminCommand(\"ping\")' --quiet > /dev/null 2>&1; do
+          sleep 1;
+        done;
+        echo 'Checking replica set status...';
+        IS_INIT=$$(mongosh --host mongodb:27017 --quiet --eval 'try { rs.status().ok } catch(e) { 0 }');
+        if [ \"$$IS_INIT\" = \"1\" ]; then
+          echo 'Replica set rs0 is already initialized.';
+        else
+          echo 'Initiating replica set rs0...';
+          mongosh --host mongodb:27017 --eval 'rs.initiate({_id: \"rs0\", members: [{_id: 0, host: \"mongodb:27017\"}]})';
+        fi;
+        echo 'Awaiting primary status...';
+        until mongosh --host mongodb:27017 --quiet --eval 'try { db.hello().isWritablePrimary } catch(e) { false }' | grep -q 'true'; do
+          sleep 1;
+        done;
+        echo 'MongoDB replica set rs0 is active with PRIMARY node ready.';
+      "
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: techytally-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6380}:6379"
+    volumes:
+      - techytally_redis_data:/data
+    networks:
+      - techytally-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    container_name: techytally-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${API_PORT:-4000}:4000"
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      API_PORT: 4000
+      API_PREFIX: /api/v1
+      MONGODB_URI: mongodb://mongodb:27017/techytally_dev?replicaSet=rs0
+      MONGODB_DB_NAME: techytally_dev
+      REDIS_URL: redis://redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CORS_ORIGIN: "http://localhost:3000,http://localhost:5173"
+      CORS_ALLOWED_ORIGINS: "http://localhost:3000,http://localhost:5173"
+      JWT_ACCESS_SECRET: dev_jwt_access_secret_only_for_docker_env
+      JWT_REFRESH_SECRET: dev_jwt_refresh_secret_only_for_docker_env
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - techytally-network
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.worker
+    container_name: techytally-worker
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      MONGODB_URI: mongodb://mongodb:27017/techytally_dev?replicaSet=rs0
+      MONGODB_DB_NAME: techytally_dev
+      REDIS_URL: redis://redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      WORKER_CONCURRENCY: 5
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - techytally-network
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.web
+    container_name: techytally-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:80"
+    depends_on:
+      - api
+    networks:
+      - techytally-network
+
+  nginx:
+    image: nginx:alpine
+    container_name: techytally-nginx
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${NGINX_PORT:-8085}:80"
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api
+      - web
+    networks:
+      - techytally-network
+
+networks:
+  techytally-network:
+    name: techytally-network
+    driver: bridge
+
+volumes:
+  techytally_mongodb_data:
+    name: techytally_mongodb_data
+    driver: local
+  techytally_redis_data:
+    name: techytally_redis_data
+    driver: local

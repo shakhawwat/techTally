@@ -1,0 +1,25 @@
+{
+  "name": "techytally-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "techyTally monorepo for digital business accounting and management SaaS",
+  "author": "Techy Fellow Limited",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "apps/web",
+    "services/api",
+    "services/worker",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run --workspaces --if-present build",
+    "typecheck": "npm run --workspaces --if-present typecheck",
+    "lint": "npm run --workspaces --if-present lint",
+    "test": "npm run --workspaces --if-present test",
+    "clean": "npm run --workspaces --if-present clean"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
