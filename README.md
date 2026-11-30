@@ -496,10 +496,5 @@ Unless a separate license file or written permission grants rights, no open-sour
 
 ### Simple Accounting. Smarter Business.
 
-**Built by [Techy Fellow Limited](https://www.techyfellow.com)**
-
-[GitHub Repository](https://github.com/shakhawwat/techTally) · [Official Website](https://www.techyfellow.com)
-
-**© Techy Fellow Limited. All Rights Reserved.**
 
 </div>
