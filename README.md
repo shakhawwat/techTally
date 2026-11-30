@@ -15,7 +15,7 @@
 ![Backend](https://img.shields.io/badge/API-Node.js%20%2B%20Express-0F172A?style=flat-square)
 ![License](https://img.shields.io/badge/license-proprietary-lightgrey?style=flat-square)
 
-**Developed by [Techy Fellow Limited](https://www.techyfellow.com)** · **বাংলা + English**
+ **বাংলা + English**
 
 [Project Overview](#overview) · [Capabilities](#capabilities) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Development Status](#development-status)
 
